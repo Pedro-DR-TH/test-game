@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dot Repel</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111318; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: none; touch-action: none; }
+  #bar { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; font: 14px system-ui, sans-serif; }
+  button { background: #2a2e38; color: #fff; border: 0; border-radius: 8px; padding: 9px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas aria-label="Move the pointer to push the yellow dots away"></canvas>
+<div id="bar">
+  <button id="restart">Restart</button>
+</div>
+<script>
+  // Tweak these to change the feel
+  const RED_IMAGE = 'red.png';       // your cursor picture
+  const YELLOW_IMAGE = 'yellow.png'; // your dot picture
+  const COUNT = 10;      // number of yellow dots
+  const RADIUS = 150;    // how far the red dot reaches
+  const PUSH = 2.4;      // repel strength
+  const FRICTION = 0.9;  // damping
+  const DOT = 32;        // yellow dot radius
+  const CURSOR = 30;     // red dot radius
+  const DOOR_W = 120, DOOR_H = 100;
+
+  const canvas = document.querySelector('canvas');
+  const ctx = canvas.getContext('2d');
+  const mouse = { x: 0, y: 0, active: false };
+  let dots = [], w, h;
+  const images = { red: null, yellow: null };
+
+  function reset() {
+    dots = [];
+    for (let i = 0; i < COUNT; i++) {
+      dots.push({
+        x: w * (0.1 + Math.random() * 0.8),
+        y: h * (0.35 + Math.random() * 0.45), // start below the door
+        vx: 0, vy: 0
+      });
+    }
+  }
+
+  function resize() {
+    const ratio = window.devicePixelRatio || 1;
+    w = canvas.clientWidth;
+    h = canvas.clientHeight;
+    canvas.width = w * ratio;
+    canvas.height = h * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  }
+
+  // Draws the chosen image cropped to a circle, or a plain colored dot
+  function circle(x, y, r, color, img) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    if (img) {
+      ctx.clip();
+      const side = Math.min(img.width, img.height);
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, x - r, y - r, r * 2, r * 2);
+    } else {
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function text(str, x, y, size) {
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold ' + size + 'px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(str, x, y);
+  }
+
+  function door() {
+    const x = w / 2 - DOOR_W / 2;
+    ctx.fillStyle = '#8b5a2b';
+    ctx.fillRect(x, 0, DOOR_W, DOOR_H);
+    ctx.fillStyle = '#5c3a1a';
+    ctx.fillRect(x + 10, 10, DOOR_W - 20, DOOR_H - 10);
+    circle(x + DOOR_W - 24, DOOR_H / 2 + 8, 6, '#e8c15a');
+    text('room', w / 2, DOOR_H + 24, 20);
+  }
+
+  function frame() {
+    ctx.clearRect(0, 0, w, h);
+    door();
+    for (const d of dots) {
+      if (mouse.active) {
+        const dx = d.x - mouse.x, dy = d.y - mouse.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0 && dist < RADIUS) {
+          const force = (1 - dist / RADIUS) * PUSH * 0.6;
+          d.vx += dx / dist * force;
+          d.vy += dy / dist * force;
+        }
+      }
+      d.vx *= FRICTION;
+      d.vy *= FRICTION;
+      d.x += d.vx;
+      d.y += d.vy;
+      // Bounce off the walls
+      if (d.x < DOT || d.x > w - DOT) { d.x = Math.max(DOT, Math.min(w - DOT, d.x)); d.vx *= -0.6; }
+      if (d.y < DOT || d.y > h - DOT) { d.y = Math.max(DOT, Math.min(h - DOT, d.y)); d.vy *= -0.6; }
+    }
+    // A dot whose center reaches the doorway goes into the room
+    dots = dots.filter(d => !(Math.abs(d.x - w / 2) < DOOR_W / 2 && d.y < DOOR_H));
+    for (const d of dots) circle(d.x, d.y, DOT, '#ffd23f', images.yellow);
+    text('In the room: ' + (COUNT - dots.length) + ' / ' + COUNT, w / 2, DOOR_H + 52, 16);
+    if (!dots.length) text('You win!', w / 2, h / 2, 56);
+    if (mouse.active) circle(mouse.x, mouse.y, CURSOR, '#ff3b3b', images.red);
+    requestAnimationFrame(frame);
+  }
+
+  // Uses your image if the file exists, otherwise keeps the plain dot
+  function load(key, src) {
+    const img = new Image();
+    img.onload = () => { images[key] = img; };
+    img.src = src;
+  }
+  load('red', RED_IMAGE);
+  load('yellow', YELLOW_IMAGE);
+  document.getElementById('restart').addEventListener('click', reset);
+
+  function move(e) {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+  }
+  const leave = () => { mouse.active = false; };
+  canvas.addEventListener('pointermove', move);
+  canvas.addEventListener('pointerdown', move);
+  canvas.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') leave(); });
+  canvas.addEventListener('pointercancel', leave);
+  canvas.addEventListener('pointerleave', leave);
+  window.addEventListener('resize', resize);
+
+  resize();
+  reset();
+  frame();
+</script>
+</body>
+</html>
